@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>實習登記｜LINE 登入</title>
+<style>
+:root{--bg:#f4f6f5;--card:#ffffff;--text:#17212b;--muted:#5b6670;--brand:#06733b;--brand-text:#ffffff;--line:#d8dedb;--warn-bg:#fff4e0;--warn-text:#7a4b00}
+@media (prefers-color-scheme:dark){:root{--bg:#101412;--card:#1a1f1c;--text:#eef2ef;--muted:#a3adb5;--brand:#2fae6a;--brand-text:#06180e;--line:#2c3430;--warn-bg:#3a2d12;--warn-text:#ffd991}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:17px/1.75 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+body{padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+main{max-width:520px;margin:28px auto;padding:26px 22px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+h1{font-size:22px;margin:0 0 8px}
+p{margin:10px 0}
+.spinner{width:30px;height:30px;border:4px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:spin 1s linear infinite;margin:14px 0}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation:none}}
+.note{background:var(--warn-bg);color:var(--warn-text);padding:12px 14px;border-radius:10px;font-size:15px}
+.muted{color:var(--muted);font-size:14px}
+button,.btn{display:block;width:100%;min-height:48px;margin:10px 0;padding:10px 16px;border-radius:12px;border:1px solid var(--brand);background:var(--brand);color:var(--brand-text);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+.btn.secondary{background:transparent;color:var(--brand)}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;word-break:break-all}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+ <h1>實習登記</h1>
+ <div id="spin" class="spinner" aria-hidden="true"></div>
+ <p id="status" role="status">正在確認你的 LINE 身分…</p>
+ <p class="muted" id="hint">請保持本頁開啟，約幾秒就會進入登記頁。</p>
+ <div id="help" hidden>
+  <p class="note">若重試仍失敗，請截圖本畫面給管理者。診斷代碼：<code id="code"></code></p>
+  <button type="button" id="retry">重新嘗試</button>
+  <a class="btn secondary" id="fallback" rel="noreferrer" href="#">改用瀏覽器登入（需輸入 LINE 帳號密碼）</a>
+ </div>
+</main>
+<form id="go" method="post" hidden></form>
+<script src="https://static.line-scdn.net/liff/edge/versions/2.29.1/sdk.js" charset="utf-8" onerror="window.__liffSdkFailed=true"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ===== 只需要確認這兩個值 ===== */
+  var CONFIG = {
+    // LINE Developers 的 LIFF ID（格式：數字-英數）
+    liffId: '2013250482-AhxTmnVL',
+    // Apps Script 網頁應用程式的「/exec」網址（部署後的網址，結尾是 /exec）
+    gasUrl: 'https://script.google.com/macros/s/AKfycbzFlJfRNBDEqSnlxccqEeY63jD07m52B7QyvvjFeQAMbt5o-VEHhFKq6nN5_s_AvaBMqA/exec'
+  };
+  /* ============================== */
+
+  var done = false, phase = 'load', timer = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(text) { $('status').textContent = text; }
+
+  function fail(code, message) {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    $('spin').hidden = true;
+    $('hint').hidden = true;
+    show(message || '登入沒有完成。');
+    $('code').textContent = code + '（階段：' + phase + '）';
+    $('help').hidden = false;
+  }
+
+  function arm(ms, code, message) {
+    clearTimeout(timer);
+    timer = setTimeout(function () { fail(code, message); }, ms);
+  }
+
+  var gasOk = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(CONFIG.gasUrl);
+  var liffOk = /^\d{6,}-[A-Za-z0-9]{6,}$/.test(CONFIG.liffId);
+  if (gasOk) $('fallback').href = CONFIG.gasUrl; else $('fallback').hidden = true;
+
+  $('retry').onclick = function () { location.reload(); };
+
+  // 從「上一頁」回到本頁時（瀏覽器快取），重新整理，避免卡在舊畫面。
+  window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+
+  function submit(token) {
+    var f = $('go');
+    f.setAttribute('action', CONFIG.gasUrl);
+    f.setAttribute('method', 'post');
+    var i = document.createElement('input');
+    i.type = 'hidden';
+    i.name = 'idToken';
+    i.value = token;
+    f.appendChild(i);
+    phase = 'submit';
+    show('正在載入你的登記…');
+    arm(30000, 'SUBMIT_NO_RESPONSE', '伺服器沒有回應。請按「重新嘗試」。');
+    f.submit();
+  }
+
+  function onReady() {
+    if (done) return;
+    if (!liff.isLoggedIn()) {
+      phase = 'login';
+      show('正在前往 LINE 登入…');
+      liff.login();
+      return;
+    }
+    var token = liff.getIDToken();
+    if (typeof token !== 'string' || token.length < 40) {
+      fail('NO_ID_TOKEN', '無法取得 LINE 身分憑證。請通知管理者：LIFF 的權限範圍需要勾選 openid。');
+      return;
+    }
+    clearTimeout(timer);
+    submit(token);
+  }
+
+  function start() {
+    if (!gasOk) { fail('PAGE_NOT_CONFIGURED', '此入口尚未設定完成，請通知管理者。'); return; }
+    if (!liffOk) { fail('LIFF_ID_INVALID', '此入口的 LIFF 設定有誤，請通知管理者。'); return; }
+    if (window.__liffSdkFailed || typeof window.liff === 'undefined') {
+      fail('SDK_LOAD', '無法載入 LINE 登入元件。請確認網路後重試。');
+      return;
+    }
+    phase = 'init';
+    arm(25000, 'LIFF_INIT_TIMEOUT', 'LINE 登入元件沒有回應。請按「重新嘗試」。');
+    liff.init({ liffId: CONFIG.liffId, withLoginOnExternalBrowser: true })
+      .then(onReady)
+      .catch(function () { fail('LIFF_INIT_FAILED', 'LINE 登入初始化失敗。請從 LINE 重新點開登記連結。'); });
+  }
+
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start);
+})();
+</script>
+</body>
+</html>
